@@ -169,6 +169,32 @@ describe.each([['with native scroll anchoring', true], ['without native scroll a
       { do: 'viewport', by: 1080 }, { do: 'reply', at: 1 }, { do: 'settle' },
       { do: 'width', by: 887 }, { do: 'reply', at: 1 }, { do: 'scroll', by: 138 }, { do: 'reserve', by: 102 },
     ]],
+    ['an unpainted reply between opposite scrolls keeps the painted paragraph (seed 387117615)', [4, 60, 2], [
+      { do: 'scroll', by: -89 }, { do: 'frame' }, { do: 'scroll', by: 49 }, { do: 'reply', at: 1 },
+      { do: 'width', by: 400 }, { do: 'scroll', by: -49 }, { do: 'frame' },
+    ]],
+    ['two unpainted replies between opposite scrolls', [4, 60, 2], [
+      { do: 'scroll', by: -89 }, { do: 'frame' }, { do: 'scroll', by: 49 }, { do: 'reply', at: 1 }, { do: 'reply', at: 1 },
+      { do: 'width', by: 400 }, { do: 'scroll', by: -49 }, { do: 'frame' },
+    ]],
+    ['composer reserve change and reply between opposite scrolls', [4, 60, 2], [
+      { do: 'scroll', by: -89 }, { do: 'frame' }, { do: 'scroll', by: 49 }, { do: 'reply', at: 2 }, { do: 'reserve', by: 160 },
+      { do: 'width', by: 400 }, { do: 'scroll', by: -49 }, { do: 'frame' },
+    ]],
+    ['queue or question reserve growth inside an unpainted round-trip', [4, 60, 2], [
+      { do: 'scroll', by: -89 }, { do: 'frame' }, { do: 'scroll', by: 49 }, { do: 'reserve', by: 180 },
+      { do: 'width', by: 400 }, { do: 'scroll', by: -49 }, { do: 'frame' },
+    ]],
+    ['queue open close around a reply then switch session away and back', [4, 60, 2], [
+      { do: 'scroll', by: -120 }, { do: 'settle' },
+      { do: 'reserve', by: 220 }, { do: 'scroll', by: 37 }, { do: 'reply', at: 1 }, { do: 'width', by: 400 },
+      { do: 'open', at: 1 }, { do: 'settle' }, { do: 'reserve', by: 100 }, { do: 'width', by: 720 },
+      { do: 'open', at: 0 }, { do: 'settle' },
+    ]],
+    ['width change followed by reader scroll before frame delivery with live reply', [4, 60, 2], [
+      { do: 'scroll', by: -140 }, { do: 'frame' }, { do: 'width', by: 400 }, { do: 'reply', at: 2 },
+      { do: 'scroll', by: 65 }, { do: 'width', by: 520 }, { do: 'frame' },
+    ]],
     // Measured rows replace estimates, then streaming restores the last observed column height in the same frame.
     ['streaming returns the column to its previous height at the tail', [13], [
       { do: 'stream', by: 98 }, { do: 'reply', at: 1 }, { do: 'stream', by: 37 },

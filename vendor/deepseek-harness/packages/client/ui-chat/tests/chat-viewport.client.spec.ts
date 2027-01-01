@@ -850,3 +850,478 @@ it('moves focus to the transcript when the focused row leaves the mounted window
   h.viewport.didCommit()
   expect(document.activeElement).toBe(h.column)
 })
+
+interface ReadingWidthBench {
+  readonly scroller: HTMLElement
+  readonly column: HTMLElement
+  readonly row: HTMLElement
+  readonly viewport: ChatViewport
+  readonly follow: ScrollFollow
+  setWidth: (width: number) => void
+  reflowWidth: () => void
+  deliverResize: () => void
+  paragraphTop: (index: number) => number
+  paragraphCount: () => number
+  scrollToParagraph: (index: number, offset: number) => void
+  appendPart: () => void
+  replaceParagraph: (index: number) => void
+  remountRow: () => void
+}
+
+function mountReadingWidthBench(): ReadingWidthBench {
+  const host = document.createElement('div')
+  host.setAttribute('data-conversation-scroll', '')
+  const list = document.createElement('div')
+  const column = document.createElement('div')
+  column.setAttribute('data-chat-flow', '')
+  const flow = document.createElement('div')
+  flow.setAttribute('data-slot', 'conversation.chat.flow')
+  const baseHeights = [30, 30, 30, 30, 30, 24, 32, 28, 30, 26, 30, 28, 24, 30, 26, 32, 28, 30, 26, 28, 30, 24, 32]
+  let rowElement = document.createElement('div')
+  rowElement.dataset.chatFlowKey = 'reply-1'
+  rowElement.dataset.chatAnchorKey = 'reply-1'
+  rowElement.dataset.chatFlowKind = 'assistant-step'
+  let paragraphs: HTMLElement[] = baseHeights.map((_, index) => {
+    const p = document.createElement('p')
+    p.textContent = `第${index + 1}段　清晨的河岸游记段落。`
+    return p
+  })
+  for (const p of paragraphs) rowElement.append(p)
+  flow.append(rowElement)
+  column.append(flow)
+  list.append(column)
+  host.append(list)
+  document.body.append(host)
+
+  const boxAt = (index: number, width: number) => {
+    let y = 0
+    for (let k = 0; k < index; k++) y += Math.round(baseHeights[k]! * 720 / width) + 16
+    return { y, height: Math.round(baseHeights[index]! * 720 / width) }
+  }
+  let width = 720
+  let laidOutWidth = 720
+  let contentHeight = 0
+  let top = 0
+  const recompute = () => {
+    const last = boxAt(baseHeights.length - 1, width)
+    contentHeight = last.y + last.height + 200
+  }
+  recompute()
+  const floor = () => Math.max(0, contentHeight - 848)
+  Object.defineProperties(host, {
+    clientHeight: { configurable: true, get: () => 848 },
+    offsetHeight: { configurable: true, get: () => 848 },
+    scrollHeight: { configurable: true, get: () => contentHeight },
+    scrollTop: {
+      configurable: true,
+      get: () => top,
+      set: (next: number) => { top = Math.max(0, Math.min(floor(), next)) },
+    },
+  })
+  host.getBoundingClientRect = () => new DOMRect(0, 52, width + 248, 848)
+  const installParagraphRect = (p: HTMLElement): void => {
+    p.getBoundingClientRect = () => {
+      const index = paragraphs.indexOf(p)
+      const b = boxAt(index < 0 ? 0 : index, laidOutWidth)
+      return new DOMRect(0, 52 + b.y - top, laidOutWidth, b.height)
+    }
+  }
+  for (const p of paragraphs) installParagraphRect(p)
+  const boundsRect = () => new DOMRect(0, 52 + boxAt(0, laidOutWidth).y - top, laidOutWidth, contentHeight - 200)
+  rowElement.getBoundingClientRect = boundsRect
+  flow.getBoundingClientRect = boundsRect
+  column.getBoundingClientRect = () => new DOMRect(0, 52 - top, laidOutWidth, contentHeight - 200)
+  Object.defineProperty(column, 'offsetHeight', { configurable: true, get: () => contentHeight })
+
+  let callback: ResizeObserverCallback | null = null
+  class ControlledObserver implements ResizeObserver {
+    constructor(cb: ResizeObserverCallback) { if (callback === null) callback = cb }
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  vi.stubGlobal('ResizeObserver', ControlledObserver)
+  vi.stubGlobal('CSS', { supports: () => true })
+
+  const viewport = new ChatViewport()
+  viewport.attach(list, column)
+  const follow = new ScrollFollow(false, 25)
+  viewport.bindReader({ follow, landedAtTail: () => {}, pending: () => false })
+  viewport.connect({
+    scroll: () => {},
+    scrollEnd: () => {},
+    resize: () => {},
+    interact: () => {},
+  })
+  const deliver = (target: Element, w: number, h: number) => {
+    const entry = {
+      target,
+      contentRect: new DOMRect(0, 0, w, h),
+      borderBoxSize: [],
+      contentBoxSize: [],
+      devicePixelContentBoxSize: [],
+    }
+    callback?.([entry], new ControlledObserver(() => {}))
+  }
+  deliver(column, width, contentHeight)
+  deliver(host, width + 248, 848)
+
+  return {
+    scroller: host,
+    column,
+    get row() { return rowElement },
+    viewport,
+    follow,
+    setWidth(next) { width = next },
+    reflowWidth() {
+      laidOutWidth = width
+      recompute()
+    },
+    deliverResize() { deliver(column, width, contentHeight) },
+    paragraphTop(index) {
+      const p = paragraphs[index]!
+      return p.getBoundingClientRect().top - host.getBoundingClientRect().top
+    },
+    paragraphCount() { return paragraphs.length },
+    scrollToParagraph(index, offset) {
+      top = Math.max(0, Math.min(floor(), boxAt(index, laidOutWidth).y - offset))
+      host.dispatchEvent(new Event('scroll'))
+    },
+    appendPart() {
+      const p = document.createElement('p')
+      p.textContent = '新增的回复段落。'
+      installParagraphRect(p)
+      rowElement.append(p)
+      paragraphs.push(p)
+      baseHeights.push(30)
+      recompute()
+    },
+    replaceParagraph(index) {
+      const previous = paragraphs[index]!
+      const p = document.createElement('p')
+      p.textContent = previous.textContent
+      installParagraphRect(p)
+      rowElement.replaceChild(p, previous)
+      paragraphs[index] = p
+    },
+    remountRow() {
+      const replacement = document.createElement('div')
+      replacement.dataset.chatFlowKey = rowElement.dataset.chatFlowKey ?? ''
+      replacement.dataset.chatAnchorKey = rowElement.dataset.chatAnchorKey ?? ''
+      replacement.dataset.chatFlowKind = rowElement.dataset.chatFlowKind ?? ''
+      replacement.getBoundingClientRect = boundsRect
+      const nextParagraphs = paragraphs.map((previous) => {
+        const p = document.createElement('p')
+        p.textContent = previous.textContent
+        replacement.append(p)
+        return p
+      })
+      paragraphs = nextParagraphs
+      for (const p of paragraphs) installParagraphRect(p)
+      flow.replaceChild(replacement, rowElement)
+      rowElement = replacement
+    },
+  }
+}
+
+function settleParagraphSix(b: ReadingWidthBench): void {
+  b.scrollToParagraph(5, -7)
+  b.deliverResize()
+  b.viewport.acknowledge({ top: b.scroller.scrollTop, height: 848, floor: b.scroller.scrollHeight - 848 })
+  expect(b.paragraphTop(5)).toBeCloseTo(-7, 1)
+}
+
+it('keeps rested paragraph 6 at -7 when reflow adds 120px above it and native anchor leaves scrollTop unchanged', () => {
+  const b = mountReadingWidthBench()
+  try {
+    settleParagraphSix(b)
+    b.setWidth(400)
+    b.reflowWidth()
+    expect(b.paragraphTop(5)).toBeCloseTo(113, 1)
+
+    b.deliverResize()
+    expect(b.paragraphTop(5)).toBeCloseTo(-7, 1)
+    expect(b.viewport.readScroll()?.movedByReader).toBe(false)
+  } finally {
+    b.viewport.detach()
+    b.scroller.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('keeps the last painted paragraph as anchor across an unpainted commit between opposite scrolls', () => {
+  const b = mountReadingWidthBench()
+  try {
+    settleParagraphSix(b)
+    const paintedScroll = b.scroller.scrollTop
+
+    b.scroller.scrollTop = paintedScroll + 160
+    b.viewport.willCommit(false)
+    b.appendPart()
+    b.viewport.didCommit()
+
+    b.setWidth(400)
+    b.reflowWidth()
+    b.scroller.scrollTop = paintedScroll
+    b.scroller.dispatchEvent(new Event('scroll'))
+    b.deliverResize()
+
+    expect(b.paragraphTop(5)).toBeCloseTo(-7, 1)
+  } finally {
+    b.viewport.detach()
+    b.scroller.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('takes overflow-anchor ownership while holding a non-tail position and restores default on follow and detach', () => {
+  const b = mountReadingWidthBench()
+  try {
+    settleParagraphSix(b)
+    expect(b.scroller.style.overflowAnchor).toBe('none')
+    expect(b.viewport.historyConsumption()).toBe('preserve')
+
+    b.viewport.scrollToBottom(b.follow)
+    expect(b.scroller.style.overflowAnchor).toBe('')
+    b.viewport.detach()
+    expect(b.scroller.style.overflowAnchor).toBe('')
+  } finally {
+    b.viewport.detach()
+    b.scroller.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+
+  const b2 = mountReadingWidthBench()
+  try {
+    settleParagraphSix(b2)
+    expect(b2.scroller.style.overflowAnchor).toBe('none')
+    b2.viewport.detach()
+    expect(b2.scroller.style.overflowAnchor).toBe('')
+  } finally {
+    b2.viewport.detach()
+    b2.scroller.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('re-anchors to a replacement paragraph element at the same child path after resize delivery', () => {
+  const b = mountReadingWidthBench()
+  try {
+    settleParagraphSix(b)
+    b.replaceParagraph(5)
+    b.setWidth(400)
+    b.reflowWidth()
+    expect(b.paragraphTop(5)).toBeCloseTo(113, 1)
+
+    b.deliverResize()
+    expect(b.paragraphTop(5)).toBeCloseTo(-7, 1)
+    expect(b.viewport.readScroll()?.movedByReader).toBe(false)
+  } finally {
+    b.viewport.detach()
+    b.scroller.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('re-anchors to a replacement paragraph element committed between willCommit and didCommit', () => {
+  const b = mountReadingWidthBench()
+  try {
+    settleParagraphSix(b)
+    b.viewport.willCommit(false)
+    b.replaceParagraph(5)
+    b.setWidth(400)
+    b.reflowWidth()
+    b.viewport.didCommit()
+
+    expect(b.paragraphTop(5)).toBeCloseTo(-7, 1)
+    b.deliverResize()
+    expect(b.paragraphTop(5)).toBeCloseTo(-7, 1)
+  } finally {
+    b.viewport.detach()
+    b.scroller.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('re-anchors to the paragraph at the same child path inside a row mounted anew with the same flow key', () => {
+  const b = mountReadingWidthBench()
+  try {
+    settleParagraphSix(b)
+    const previousRow = b.row
+    b.remountRow()
+    expect(b.row).not.toBe(previousRow)
+    b.setWidth(400)
+    b.reflowWidth()
+    expect(b.paragraphTop(5)).toBeCloseTo(113, 1)
+
+    b.deliverResize()
+    expect(b.paragraphTop(5)).toBeCloseTo(-7, 1)
+  } finally {
+    b.viewport.detach()
+    b.scroller.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+interface SharedAnchorBench {
+  readonly host: HTMLElement
+  readonly rowB: HTMLElement
+  readonly viewportA: ChatViewport
+  readonly viewportB: ChatViewport
+  readonly followA: ScrollFollow
+  deliverSizes: () => void
+  scrollReader: (top: number) => void
+}
+
+function mountSharedAnchorBench(initialInlineAnchor: string): SharedAnchorBench {
+  const host = document.createElement('div')
+  host.setAttribute('data-conversation-scroll', '')
+  host.style.overflowAnchor = initialInlineAnchor
+  document.body.append(host)
+  let top = 0
+  Object.defineProperties(host, {
+    clientHeight: { configurable: true, value: 800 },
+    offsetHeight: { configurable: true, value: 800 },
+    scrollHeight: { configurable: true, get: () => 4000 },
+    scrollTop: {
+      configurable: true,
+      get: () => top,
+      set: (next: number) => { top = Math.max(0, Math.min(3200, next)) },
+    },
+  })
+  host.getBoundingClientRect = () => new DOMRect(0, 0, 800, 800)
+
+  const mountSlot = (index: number) => {
+    const list = document.createElement('div')
+    const column = document.createElement('div')
+    column.setAttribute('data-chat-flow', '')
+    const flow = document.createElement('div')
+    flow.setAttribute('data-slot', 'conversation.chat.flow')
+    const row = document.createElement('div')
+    row.dataset.chatFlowKey = `shared-row-${index}`
+    row.textContent = 'reply'
+    flow.append(row)
+    column.append(flow)
+    list.append(column)
+    host.append(list)
+    const columnBox = () => new DOMRect(0, -top, 800, 2000)
+    column.getBoundingClientRect = columnBox
+    flow.getBoundingClientRect = columnBox
+    list.getBoundingClientRect = columnBox
+    row.getBoundingClientRect = () => new DOMRect(0, 60 - top, 800, 1600)
+    Object.defineProperties(column, {
+      offsetHeight: { configurable: true, value: 2000 },
+      clientHeight: { configurable: true, value: 2000 },
+      scrollHeight: { configurable: true, value: 2000 },
+    })
+    Object.defineProperty(row, 'offsetHeight', { configurable: true, value: 1600 })
+    return { list, column, row }
+  }
+  const slotA = mountSlot(0)
+  const slotB = mountSlot(1)
+
+  const callbacks: Array<{ callback: ResizeObserverCallback; observer: ResizeObserver }> = []
+  class ControlledObserver implements ResizeObserver {
+    constructor(callback: ResizeObserverCallback) {
+      callbacks.push({ callback, observer: this })
+    }
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  vi.stubGlobal('ResizeObserver', ControlledObserver)
+  vi.stubGlobal('CSS', { supports: () => true })
+
+  const viewportA = new ChatViewport()
+  const viewportB = new ChatViewport()
+  const followA = new ScrollFollow(false, 25)
+  const followB = new ScrollFollow(false, 25)
+  viewportA.attach(slotA.list, slotA.column)
+  viewportA.bindReader({ follow: followA, landedAtTail: () => {}, pending: () => false })
+  viewportB.attach(slotB.list, slotB.column)
+  viewportB.bindReader({ follow: followB, landedAtTail: () => {}, pending: () => false })
+
+  return {
+    host,
+    rowB: slotB.row,
+    viewportA,
+    viewportB,
+    followA,
+    deliverSizes() {
+      const entries: ResizeObserverEntry[] = [slotA.column, host].map(target => ({
+        target,
+        contentRect: new DOMRect(0, 0, 800, target === host ? 800 : 2000),
+        borderBoxSize: [],
+        contentBoxSize: [],
+        devicePixelContentBoxSize: [],
+      }))
+      for (const { callback, observer } of [...callbacks]) callback(entries, observer)
+    },
+    scrollReader(next: number) {
+      top = next
+      host.dispatchEvent(new Event('scroll'))
+    },
+  }
+}
+
+function disposeSharedAnchorBench(b: SharedAnchorBench): void {
+  b.viewportB.detach()
+  b.viewportA.detach()
+  b.host.remove()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+}
+
+it('aggregates inline overflow-anchor across two viewports sharing one scrollport and restores its initial value', () => {
+  const b = mountSharedAnchorBench('auto')
+  try {
+    b.viewportB.setActive(false)
+    b.deliverSizes()
+    expect(b.host.style.overflowAnchor).toBe('auto')
+
+    b.scrollReader(400)
+    expect(b.host.style.overflowAnchor).toBe('none')
+
+    b.viewportB.resetForSession()
+    expect(b.host.style.overflowAnchor).toBe('none')
+
+    b.viewportB.detach()
+    expect(b.host.style.overflowAnchor).toBe('none')
+
+    b.viewportA.detach()
+    expect(b.host.style.overflowAnchor).toBe('auto')
+  } finally {
+    disposeSharedAnchorBench(b)
+  }
+})
+
+it('keeps one viewport manual overflow-anchor none when an inactive co-resident fold ends or follows tail', () => {
+  const b = mountSharedAnchorBench('')
+  try {
+    b.viewportB.setActive(false)
+    b.deliverSizes()
+
+    b.viewportB.motion.collapse(b.rowB, () => {})
+    expect(b.viewportB.motion.foldActive()).toBe(true)
+    expect(b.host.style.overflowAnchor).toBe('')
+
+    b.scrollReader(400)
+    expect(b.host.style.overflowAnchor).toBe('none')
+
+    b.viewportB.motion.clear()
+    expect(b.viewportB.motion.foldActive()).toBe(false)
+    expect(b.host.style.overflowAnchor).toBe('none')
+
+    b.viewportA.scrollToBottom(b.followA)
+    expect(b.host.style.overflowAnchor).toBe('')
+  } finally {
+    disposeSharedAnchorBench(b)
+  }
+})
