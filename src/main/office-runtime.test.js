@@ -10,6 +10,7 @@ const {
   OFFICE_OVERLAY_FILENAME,
   OFFICE_SKILL_FOLDERS,
   requiredEnginePackage,
+  officeEngineTargetSlug,
   officeRuntimeCandidates,
   officeRuntimeEnv,
   readRuntimeManifest,
@@ -83,7 +84,7 @@ function writeHarnessFixture(root, { engineVersion = '0.1.1', kitVersion = '0.1.
       version: engineVersion,
       schemaVersion: 1,
       status: 'built',
-      platform: `${process.platform}-${process.arch}`,
+      platform: engineName.slice('@deepseek-ai/libreoffice-kit-'.length),
       engine: { kind: 'native', executable: process.platform === 'win32' ? 'bin/dsoffice.exe' : 'bin/dsoffice', programDirectory: 'program/program' },
     })}\n`, 'utf8');
     fs.mkdirSync(path.join(engineDir, 'program/program'), { recursive: true });
@@ -290,6 +291,108 @@ test('engine manifest drift (version/platform/status) fails validation', () => {
   const result = ensureDesktopOfficeRuntime(options(home, { bundledRuntimeDir: source, harnessRoot }));
   assert.equal(result.ok, false);
   assert.match(result.error, /内置 Office 组件配置无效/);
+});
+
+test('engine target slug and package name map OS, arch, and libc exactly', () => {
+  assert.equal(officeEngineTargetSlug('linux', 'x64'), 'linux-x64-glibc');
+  assert.equal(officeEngineTargetSlug('linux', 'arm64'), 'linux-arm64-glibc');
+  assert.equal(officeEngineTargetSlug('win32', 'x64'), 'win32-x64');
+  assert.equal(officeEngineTargetSlug('win32', 'arm64'), 'win32-arm64');
+  assert.equal(officeEngineTargetSlug('darwin', 'arm64'), 'darwin-arm64');
+  assert.equal(officeEngineTargetSlug('darwin', 'x64'), 'darwin-x64');
+  assert.equal(officeEngineTargetSlug('linux', 'ia32'), null);
+  assert.equal(officeEngineTargetSlug('linux', 'riscv64'), null);
+  assert.equal(officeEngineTargetSlug('freebsd', 'x64'), null);
+
+  assert.equal(requiredEnginePackage('linux', 'x64', '2.39'), '@deepseek-ai/libreoffice-kit-linux-x64-glibc');
+  assert.equal(requiredEnginePackage('linux', 'arm64', '2.28'), '@deepseek-ai/libreoffice-kit-linux-arm64-glibc');
+  // musl Linux hosts have no glibc native engine; the kit resolves WASM there.
+  assert.equal(requiredEnginePackage('linux', 'x64', null), null);
+  assert.equal(requiredEnginePackage('linux', 'arm64', null), null);
+  assert.equal(requiredEnginePackage('win32', 'x64', undefined), '@deepseek-ai/libreoffice-kit-win32-x64');
+  assert.equal(requiredEnginePackage('darwin', 'arm64', undefined), '@deepseek-ai/libreoffice-kit-darwin-arm64');
+});
+
+test('Linux prebuilds fixture matches real -glibc package metadata and host prebuilds pass', () => {
+  const home = tempHome();
+  const source = writePayload(home);
+  const harnessRoot = writeHarnessFixture(home);
+  const engineName = requiredEnginePackage();
+  if (process.platform === 'linux' && engineName) {
+    const prebuilds = JSON.parse(fs.readFileSync(
+      path.join(harnessRoot, 'node_modules', ...engineName.split('/'), 'prebuilds.json'), 'utf8',
+    ));
+    assert.equal(prebuilds.platform, `linux-${process.arch}-glibc`);
+    assert.equal(engineName, `@deepseek-ai/libreoffice-kit-${prebuilds.platform}`);
+  }
+  const result = ensureDesktopOfficeRuntime(options(home, { bundledRuntimeDir: source, harnessRoot }));
+  assert.equal(result.ok, true, result.error);
+});
+
+test('engine prebuilds reject wrong OS, arch, and libc platform identifiers without writing overlay', () => {
+  const engineName = requiredEnginePackage();
+  if (!engineName) return;
+  const hostSlug = officeEngineTargetSlug(process.platform, process.arch);
+  const wrongPlatforms = [
+    'linux-x64',
+    'linux-x64-glibc',
+    'linux-x64-musl',
+    'linux-arm64-glibc',
+    'win32-x64',
+    'win32-arm64',
+    'darwin-arm64',
+    'darwin-x64',
+    'wasm',
+  ].filter((slug) => slug !== hostSlug);
+
+  for (const wrong of wrongPlatforms) {
+    const home = tempHome();
+    const source = writePayload(home);
+    const harnessRoot = writeHarnessFixture(home);
+    const config = options(home, { bundledRuntimeDir: source, harnessRoot });
+    const prebuildsFile = path.join(harnessRoot, 'node_modules', ...engineName.split('/'), 'prebuilds.json');
+    const prebuilds = JSON.parse(fs.readFileSync(prebuildsFile, 'utf8'));
+    prebuilds.platform = wrong;
+    fs.writeFileSync(prebuildsFile, `${JSON.stringify(prebuilds)}\n`, 'utf8');
+    const result = ensureDesktopOfficeRuntime(config);
+    assert.equal(result.ok, false, `${process.platform}-${process.arch} must reject prebuilds.platform=${wrong}`);
+    assert.match(result.error, /内置 Office 组件配置无效/);
+    assert.equal(
+      fs.existsSync(path.join(config.profileDir, 'desktop-plugins', 'office', OFFICE_OVERLAY_FILENAME)),
+      false,
+      `overlay must not be written for prebuilds.platform=${wrong}`,
+    );
+  }
+});
+
+test('engine prebuilds enforce glibcMinimum format and host glibc floor', () => {
+  const engineName = requiredEnginePackage();
+  if (!engineName) return;
+  for (const minimum of ['not-a-version', '2.28-rc1', '99.0']) {
+    const home = tempHome();
+    const source = writePayload(home);
+    const harnessRoot = writeHarnessFixture(home);
+    const config = options(home, { bundledRuntimeDir: source, harnessRoot });
+    const prebuildsFile = path.join(harnessRoot, 'node_modules', ...engineName.split('/'), 'prebuilds.json');
+    const prebuilds = JSON.parse(fs.readFileSync(prebuildsFile, 'utf8'));
+    prebuilds.engine.glibcMinimum = minimum;
+    fs.writeFileSync(prebuildsFile, `${JSON.stringify(prebuilds)}\n`, 'utf8');
+    const result = ensureDesktopOfficeRuntime(config);
+    assert.equal(result.ok, false, `glibcMinimum=${minimum} must be rejected`);
+    assert.match(result.error, /内置 Office 组件配置无效/);
+  }
+
+  const hostGlibc = process.report.getReport().header.glibcVersionRuntime;
+  if (process.platform === 'linux' && hostGlibc) {
+    const home = tempHome();
+    const source = writePayload(home);
+    const harnessRoot = writeHarnessFixture(home);
+    const prebuildsFile = path.join(harnessRoot, 'node_modules', ...engineName.split('/'), 'prebuilds.json');
+    const prebuilds = JSON.parse(fs.readFileSync(prebuildsFile, 'utf8'));
+    prebuilds.engine.glibcMinimum = hostGlibc;
+    fs.writeFileSync(prebuildsFile, `${JSON.stringify(prebuilds)}\n`, 'utf8');
+    assert.equal(ensureDesktopOfficeRuntime(options(home, { bundledRuntimeDir: source, harnessRoot })).ok, true);
+  }
 });
 
 test('pre-extract packaged harness computes the flattened cli path without existence checks', () => {

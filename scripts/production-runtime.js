@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const { DESKTOP_PACKAGES } = require('../src/shared/harness-desktop-forks');
 const { RUNTIME_LINKS } = require('../src/shared/runtime-links');
 const { missingDeclaredEntries } = require('../src/main/plugin-runtime-files');
-const { requiredEngineVersion } = require('../src/main/office-runtime');
+const { requiredEngineVersion, officeEngineTargetSlug } = require('../src/main/office-runtime');
 const { assertExecutableIntegrity, formatWindowsProcessFailure } = require('./lib/windows-integrity.cjs');
 
 /** Follow installed production edges, including present optional and peer dependencies. */
@@ -304,7 +304,7 @@ function pruneStaleOfficeSiblings(harnessDest, nm, kitDir, engineDir, enginePkgN
 function verifyLibreOfficeKitClosure(harnessDest, target, options, helpers) {
   const platform = target.platform || process.platform;
   const arch = target.arch || process.arch;
-  const targetSlug = `${platform}-${arch}`;
+  const targetSlug = officeEngineTargetSlug(platform, arch) || `${platform}-${arch}`;
   const forbidWasm = options.forbidWasm ?? (platform === 'win32' && arch === 'x64');
   const nm = path.join(harnessDest, 'node_modules', '@deepseek-ai');
   const providerDir = path.join(nm, 'dsh-office-kit');
