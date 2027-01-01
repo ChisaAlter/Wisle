@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
-import { stageAndPromoteRuntime, pruneSqlitePrebuilds, probeElectronWeriftRuntime } from './prepare-dshd-remote.mjs';
+import {
+  stageAndPromoteRuntime,
+  pruneSqlitePrebuilds,
+  probeElectronWeriftRuntime,
+  vendoredDependenciesCurrent,
+} from './prepare-dshd-remote.mjs';
 
 test('stageAndPromoteRuntime cleans staging on failure without publishing an unverified runtime', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-dshd-remote-stage-'));
@@ -137,5 +142,60 @@ test('probeElectronWeriftRuntime fails when pruned werift entry is missing or br
       () => probeElectronWeriftRuntime(dir, { timeoutMs: 10_000 }),
       /Electron werift loopback probe failed/,
     );
+  });
+});
+
+test('vendoredDependenciesCurrent detects stale lock resolutions instead of reusing old node_modules', async () => {
+  await withOwnedTempDir('whale-dshd-deps-current-', async (dir) => {
+    const writeJson = (rel, value) => {
+      const file = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(value));
+    };
+    const wantedPackages = {
+      '': { name: 'fixture', version: '1.0.0' },
+      'node_modules/typescript': { version: '6.0.3', dev: true },
+      'node_modules/ws': { version: '8.23.4' },
+      'node_modules/zod': { version: '4.6.7' },
+      'node_modules/@img/sharp-win32-x64': { version: '0.35.6', optional: true },
+      'node_modules/@img/sharp-darwin-arm64': { version: '0.35.6', optional: true, devOptional: true },
+      'packages/server': { version: '1.0.3', link: true },
+    };
+    writeJson('package-lock.json', { lockfileVersion: 3, packages: wantedPackages });
+    writeJson('node_modules/typescript/package.json', { name: 'typescript', version: '6.0.3' });
+
+    const currentHidden = {
+      'node_modules/typescript': { version: '6.0.3', dev: true },
+      'node_modules/ws': { version: '8.23.4' },
+      'node_modules/zod': { version: '4.6.7' },
+      'node_modules/@img/sharp-win32-x64': { version: '0.35.6', optional: true },
+    };
+    writeJson('node_modules/.package-lock.json', { lockfileVersion: 3, packages: currentHidden });
+    assert.equal(vendoredDependenciesCurrent(dir), true, 'matching tree with platform-skipped optionals is reused');
+
+    for (const [key, staleVersion] of [['node_modules/ws', '8.21.0'], ['node_modules/zod', '4.4.3']]) {
+      writeJson('node_modules/.package-lock.json', {
+        lockfileVersion: 3,
+        packages: { ...currentHidden, [key]: { version: staleVersion } },
+      });
+      assert.equal(vendoredDependenciesCurrent(dir), false, `${key}@${staleVersion} must force npm ci`);
+    }
+
+    writeJson('node_modules/.package-lock.json', { lockfileVersion: 3, packages: currentHidden });
+    const missingNonOptional = { ...currentHidden };
+    delete missingNonOptional['node_modules/ws'];
+    writeJson('node_modules/.package-lock.json', { lockfileVersion: 3, packages: missingNonOptional });
+    assert.equal(vendoredDependenciesCurrent(dir), false, 'missing required package entry forces npm ci');
+
+    writeJson('node_modules/.package-lock.json', { lockfileVersion: 3, packages: currentHidden });
+    fs.rmSync(path.join(dir, 'node_modules', 'typescript', 'package.json'));
+    assert.equal(vendoredDependenciesCurrent(dir), false, 'missing typescript install still forces npm ci');
+
+    writeJson('node_modules/typescript/package.json', { name: 'typescript', version: '6.0.3' });
+    fs.writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), '{broken');
+    assert.equal(vendoredDependenciesCurrent(dir), false, 'corrupt hidden lock forces npm ci');
+
+    fs.rmSync(path.join(dir, 'node_modules', '.package-lock.json'));
+    assert.equal(vendoredDependenciesCurrent(dir), false, 'absent hidden lock forces npm ci');
   });
 });
