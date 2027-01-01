@@ -234,7 +234,40 @@ private fun SessionSummary(
             }
         }
         if (!state.isSubagentView) item {
+            val presetVisibleRows = visiblePresetModes(state.agentPresetRoster, state.agentPresetChatEnabled, state.agentPresetChatSwitchSupported)
+            val presetCurrentId = state.agentPreset.ifBlank { defaultVisiblePresetId(presetVisibleRows) }
+            val showModeRow = !state.agentPresetOwned && (sessionPresetLabelVisible(state) || state.agentPresetSelectable)
+            val modeInteractive = sessionPresetSelectable(state, presetVisibleRows.size) &&
+                !isCurrentPresetOnlyChoice(presetVisibleRows, presetCurrentId)
+            val modeName = currentPresetText(
+                state.agentPresetRoster,
+                state.agentPresetUnavailable,
+                presetCurrentId,
+                agentPresetUseEnglish(LocalMobilePreferences.current?.language),
+            ).name
             NativeGroupCard {
+                if (showModeRow) {
+                    if (modeInteractive) {
+                        NativeChoiceRow(copy("会话模式", "Session mode"), { onOpen("agentPreset") }, glyph = NativeGlyph.Spark,
+                            trailingText = modeName, enabled = true, showChevron = true)
+                    } else {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                NativeIcon(NativeGlyph.Spark, tint = colors.labelSecondary, size = 16.dp)
+                            }
+                            Text(copy("会话模式", "Session mode"), Modifier.weight(1f), color = colors.labelPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+                            Text(modeName, color = colors.labelTertiary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
                 NativeChoiceRow(copy("模型", "Model"), { onOpen("model") }, glyph = NativeGlyph.Cpu, detail = state.model, enabled = editable, showChevron = editable)
                 NativeChoiceRow(copy("权限", "Permissions"), { onOpen("permission") }, glyph = NativeGlyph.Shield, detail = state.permission, enabled = editable, showChevron = editable)
             }

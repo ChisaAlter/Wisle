@@ -3,6 +3,8 @@ import { createNavigation, backTarget, stepBackSettingsPane } from '../ui/naviga
 import { captureFocusSnapshot, restoreFocusSnapshot } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { hasOfferFragment } from '../chisacode/session.js';
 import { accessChip, approvalInboxBtn, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot, workspacePage } from './context.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { blankAgentPresetChip } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 
 const getBotsOverlayElement = (/** @type {any} */ root = undefined) => invoke(AppCommands.BOTS_OVERLAY_ELEMENT, root);
@@ -135,6 +137,7 @@ export function scheduleNavigation() {
     approvalInboxBtn?.setAttribute('aria-expanded', String(state.approvalInboxOpen));
     accessChip.setAttribute('aria-expanded', String(state.pickerSheet === 'mode'));
     modelChip.setAttribute('aria-expanded', String(state.pickerSheet === 'model'));
+    blankAgentPresetChip?.setAttribute('aria-expanded', String(state.pickerSheet === 'agentPreset'));
     const menu = active?.matches('.menu-layer') ? active : null;
     menuPositioner.sync(menu, menu ? sheetTrigger() : null, {
       preferAbove: menu?.dataset.anchor === 'composer', alignEnd: Boolean(state.pickerSheet),

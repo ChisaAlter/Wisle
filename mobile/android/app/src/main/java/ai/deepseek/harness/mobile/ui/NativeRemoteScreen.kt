@@ -100,6 +100,9 @@ internal fun NativeRemoteScreen(
     LaunchedEffect(vm.panel) {
         if (vm.panel == "new") vm.ensureAgentPresetsLoaded()
     }
+    LaunchedEffect(vm.chat.sessionId, vm.selectedServer) {
+        if (vm.chat.sessionId.isNotBlank()) vm.ensureAgentPresetsLoaded()
+    }
 
     LaunchedEffect(vm) {
         vm.trimMemoryEvents.collect { level ->
@@ -512,41 +515,32 @@ internal fun NativeRemoteScreen(
             feedbackHint = "",
         ) {
             if (syncFailed) NativeChoiceRow("重试同步", glyph = NativeGlyph.Refresh, onClick = vm::onForeground)
-            if (vm.agentPresets.isNotEmpty()) {
-                NativeSectionHeader("智能体预设")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val defaultActive = vm.selectedAgentPresetId.isBlank()
-                    Box(
-                        modifier = Modifier
-                            .widthIn(min = 48.dp)
-                            .heightIn(min = 44.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .clickable(role = Role.Button) { vm.selectedAgentPresetId = "" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(15.dp),
-                            color = if (defaultActive) colors.buttonInfoFill.copy(alpha = 0.14f) else colors.cardFill,
-                            border = BorderStroke(0.75.dp, if (defaultActive) colors.buttonInfoFill else colors.borderL2),
-                        ) {
-                            Text(
-                                "默认",
-                                Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                color = if (defaultActive) colors.buttonInfoFill else colors.labelPrimary,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                fontWeight = if (defaultActive) FontWeight.Medium else FontWeight.Normal,
-                            )
-                        }
-                    }
-                    vm.agentPresets.forEach { preset ->
-                        val active = vm.selectedAgentPresetId == preset.id
+            val presetUseEnglish = agentPresetUseEnglish(LocalMobilePreferences.current?.language)
+            val presetVisibleRows = visiblePresetModes(
+                vm.agentPresets,
+                vm.chat.agentPresetChatEnabled,
+                vm.chat.agentPresetChatSwitchSupported,
+            )
+            val presetDefaultId = defaultVisiblePresetId(presetVisibleRows)
+            val presetCurrentId = vm.selectedAgentPresetId.takeIf { id -> presetVisibleRows.any { it.id == id } }
+                ?: presetDefaultId
+            if (presetVisibleRows.isNotEmpty() && !isCurrentPresetOnlyChoice(presetVisibleRows, presetCurrentId)) {
+                NativeSectionHeader(agentPresetCopy("nav", presetUseEnglish))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presetVisibleRows.forEach { preset ->
+                        val active = preset.id == presetCurrentId
                         Box(
                             modifier = Modifier
                                 .widthIn(min = 48.dp)
                                 .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(15.dp))
-                                .clickable(role = Role.Button) { vm.selectedAgentPresetId = preset.id },
+                                .clickable(role = Role.Button) {
+                                    vm.selectedAgentPresetId = if (preset.id == presetDefaultId) "" else preset.id
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Surface(
@@ -555,7 +549,7 @@ internal fun NativeRemoteScreen(
                                 border = BorderStroke(0.75.dp, if (active) colors.buttonInfoFill else colors.borderL2),
                             ) {
                                 Text(
-                                    preset.name,
+                                    presetDisplayText(preset, presetUseEnglish).name,
                                     Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                     color = if (active) colors.buttonInfoFill else colors.labelPrimary,
                                     fontSize = 12.sp,

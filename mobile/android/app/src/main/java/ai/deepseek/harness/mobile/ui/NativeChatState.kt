@@ -140,8 +140,9 @@ internal fun formatRelativeSessionTime(updatedAtMs: Long, nowMs: Long = System.c
 @Immutable
 internal data class NativeAgentPreset(
     val id: String,
-    val name: String,
+    val name: String? = null,
     val description: String = "",
+    val isDefault: Boolean = false,
 )
 
 @Immutable
@@ -458,6 +459,14 @@ internal data class NativeChatState(
     val nextPromptSeq: Long? = null,
     val managedComposer: Boolean = false,
     val offlinePeerBanner: NativeOfflinePeerBanner? = null,
+    val agentPreset: String = "",
+    val agentPresetSelectable: Boolean = false,
+    val sessionBlankMeta: Boolean? = null,
+    val agentPresetOwned: Boolean = false,
+    val agentPresetRoster: List<NativeAgentPreset> = emptyList(),
+    val agentPresetUnavailable: Map<String, NativeAgentPreset> = emptyMap(),
+    val agentPresetChatEnabled: Boolean? = null,
+    val agentPresetChatSwitchSupported: Boolean = true,
 )
 
 @Immutable

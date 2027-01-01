@@ -19,13 +19,46 @@ internal fun DshViewModel.resetHostSettingsState() {
     hostSettingsError = ""
     hostSettingsNotice = ""
     hostCredentials = emptyMap()
+    hostSettingsLoadedServer = ""
+    presetsLoadedServer = ""
+    presetsLoading = false
+    agentPresets = emptyList()
+    agentPresetUnavailable = emptyMap()
+    update {
+        copy(
+            agentPresetRoster = emptyList(),
+            agentPresetUnavailable = emptyMap(),
+            agentPresetChatEnabled = null,
+            agentPresetChatSwitchSupported = true,
+        )
+    }
 }
 internal fun DshViewModel.onDesktopConfigChanged() {
     val sid = chat.sessionId
     if (!foreground || chat.offline || !catalogReady) return
     refreshModelCatalogAsync(sid)
-    if (hostSettingsNamespaces.isNotEmpty() || panel == "settings") {
+    if (hostSettingsNamespaces.isNotEmpty() || panel == "settings" || panel == "new" || hostSettingsLoadedServer == selectedServer) {
         action { connection, epoch -> fetchHostSettings(connection, epoch) }
+    }
+    ensureAgentPresetsLoaded(force = true)
+}
+
+/** Sync unfiltered healthy roster + unavailable metadata + chat switch onto chat UI state and reconcile staging. */
+private fun DshViewModel.syncPresetRosterToChat() {
+    val chatNs = hostSettingsNamespaces.firstOrNull { it.ns == "ui-agent-preset" }
+    val chatValue = (chatNs?.value?.get("chatEnabled") as? JsonPrimitive)?.booleanOrNull
+    val chatSupported = chatNs != null
+    val visible = visiblePresetModes(agentPresets, chatValue, chatSupported)
+    if (selectedAgentPresetId.isNotBlank() && visible.none { it.id == selectedAgentPresetId }) {
+        selectedAgentPresetId = ""
+    }
+    update {
+        copy(
+            agentPresetRoster = agentPresets,
+            agentPresetUnavailable = agentPresetUnavailable,
+            agentPresetChatEnabled = chatValue,
+            agentPresetChatSwitchSupported = chatSupported,
+        )
     }
 }
 private fun DshViewModel.parseHostSettingNamespace(raw: JsonObject): HostSettingNamespace? {
@@ -101,12 +134,14 @@ internal suspend fun DshViewModel.fetchHostSettings(connection: MobileSessionTra
     if (epoch != generation) return
     hostSettingsWritable = writable
     hostSettingsNamespaces = namespaces
+    hostSettingsLoadedServer = selectedServer
     hostCredentials = credMap
     hostSettingsError = ""
+    syncPresetRosterToChat()
 }
 internal fun DshViewModel.loadHostSettingsImpl(force: Boolean = false) {
     if (chat.offline || !catalogReady || client == null) return
-    if (!force && hostSettingsNamespaces.isNotEmpty()) return
+    if (!force && hostSettingsLoadedServer == selectedServer && hostSettingsNamespaces.isNotEmpty()) return
     if (hostSettingsLoading) return
     hostSettingsLoading = true
     hostSettingsError = ""
@@ -159,6 +194,8 @@ private fun DshViewModel.mutateHostSetting(
             } else {
                 fetchHostSettings(connection, epoch)
             }
+            syncPresetRosterToChat()
+            if (ns == "agent-preset-registry" || ns == "ui-agent-preset") ensureAgentPresetsLoaded(force = true)
             if (epoch != generation) return@action
             hostSettingsNotice = notice
             if (refreshModels) {
@@ -388,23 +425,65 @@ internal fun DshViewModel.deleteHostProviderProfileImpl(routeId: String, onDelet
 internal fun DshViewModel.ensureAgentPresetsLoadedImpl(force: Boolean = false) {
     val targetServer = selectedServer
     val connection = client ?: return
-    if (!foreground || targetServer.isBlank() || (!force && presetsLoadedServer == targetServer) || chat.offline || !catalogReady) return
+    if (!foreground || targetServer.isBlank() || chat.offline || !catalogReady) return
+    val presetsFresh = !force && presetsLoadedServer == targetServer
+    val settingsFresh = hostSettingsLoadedServer == targetServer && hostSettingsNamespaces.isNotEmpty()
+    if ((presetsFresh && settingsFresh) || presetsLoading) return
+    presetsLoading = true
     val epoch = generation
     viewModelScope.launch {
-        val listed = runCatching {
-            connection.host("agentPreset.list", obj()).objectValue()
-        }.onFailure { failure ->
-            if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-        }.getOrNull() ?: return@launch
-        if (epoch != generation || selectedServer != targetServer) return@launch
-        val parsed = listed.objects("presets").mapNotNull { item ->
-            if (item["broken"].flag()) return@mapNotNull null
-            val id = item.string("id").ifBlank { item.string("agentPreset") }
-            if (id.isBlank()) return@mapNotNull null
-            val name = item.string("name").ifBlank { item.string("title") }.ifBlank { id }
-            NativeAgentPreset(id = id, name = name, description = item.string("description"))
+        try {
+            val described = runCatching {
+                connection.host("settings.describe", obj("args" to obj())).objectValue()
+            }.onFailure { failure ->
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+            }.getOrNull()
+            val listed = if (presetsFresh && agentPresets.isNotEmpty()) null else runCatching {
+                connection.host("agentPreset.list", obj()).objectValue()
+            }.onFailure { failure ->
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+            }.getOrNull()
+            if (epoch != generation || selectedServer != targetServer) return@launch
+            if (described != null) {
+                val namespaces = described.objects("namespaces").mapNotNull(::parseHostSettingNamespace)
+                hostSettingsNamespaces = namespaces
+                hostSettingsLoadedServer = targetServer
+            }
+            if (listed != null) {
+                val parsed = listed.objects("presets").mapNotNull { item ->
+                    val brokenRaw = item["broken"]
+                    if (brokenRaw != null && brokenRaw !is JsonNull && (brokenRaw !is JsonPrimitive || brokenRaw.booleanOrNull != false)) {
+                        return@mapNotNull null
+                    }
+                    val id = item.string("id").ifBlank { item.string("agentPreset") }
+                    if (id.isBlank()) return@mapNotNull null
+                    val publishedName = (item["name"] as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf { it.isNotBlank() }
+                    NativeAgentPreset(
+                        id = id,
+                        name = publishedName,
+                        description = item.string("description"),
+                        isDefault = item["isDefault"].flag(),
+                    )
+                }
+                val unavailable = linkedMapOf<String, NativeAgentPreset>()
+                listed["unavailable"]?.objectValue()?.forEach { (key, raw) ->
+                    val obj = raw as? JsonObject ?: return@forEach
+                    val entryId = obj.string("id").ifBlank { key }
+                    if (entryId.isBlank()) return@forEach
+                    val name = (obj["name"] as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf { it.isNotBlank() }
+                    unavailable[key] = NativeAgentPreset(
+                        id = entryId,
+                        name = name,
+                        description = obj.string("description"),
+                    )
+                }
+                agentPresets = parsed
+                agentPresetUnavailable = unavailable
+                presetsLoadedServer = targetServer
+            }
+            syncPresetRosterToChat()
+        } finally {
+            presetsLoading = false
         }
-        agentPresets = parsed
-        presetsLoadedServer = targetServer
     }
 }

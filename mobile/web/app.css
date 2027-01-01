@@ -420,6 +420,7 @@ button { cursor: pointer; }
 }
 .topbar-origin, .topbar-git { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .topbar-origin { min-width: 0; }
+.mode-ro { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 14px; white-space: nowrap; }
 .topbar-git { flex: none; }
 .topbar-git:has(.topbar-git-sep.hidden) { display: none; }
 .topbar-status-dot {
@@ -758,6 +759,10 @@ button { cursor: pointer; }
   font-size: 12px; line-height: 18px;
 }
 .ws-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-chips { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.mode-chip-btn { font-family: inherit; cursor: pointer; }
+.mode-chip-btn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.mode-chip-btn[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-active); }
 .composer-root { flex: none; min-width: 0; width: 100%; max-width: 768px; align-self: center; padding: 0 12px 12px; }
 .composer, .approval {
   display: flex; flex-direction: column; width: 100%; min-width: 0;
@@ -1582,6 +1587,8 @@ button { cursor: pointer; }
   display: flex; gap: 8px; align-items: center; line-height: 20px; font-size: 14px; border-radius: 10px;
 }
 .overview-link:active, .overview-turn:active { background: var(--dsw-alias-interactive-bg-hover); }
+.overview-link.overview-static { cursor: default; }
+.overview-link.overview-static:hover, .overview-link.overview-static:active { background: transparent; }
 .overview-link:disabled, .overview-turn:disabled { color: var(--dsw-alias-label-tertiary); }
 .overview-link > span:first-child { flex: 1; }
 .overview-value { max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

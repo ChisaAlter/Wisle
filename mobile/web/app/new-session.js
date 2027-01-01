@@ -5,6 +5,8 @@ import { operationError, setToast, showBanner } from './chrome.js?v=20261117-app
 import { state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { clearExclusiveDialogs, isCloudViewer } from './selectors.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { ensurePresetCatalogLoaded, newSessionPresetExtra } from './preset-mode.js?v=20270101-preset-mode';
 
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
@@ -58,19 +60,25 @@ export function startNewSessionChooser() {
       { id: '__browse__', name: state.transport === 'cloud' ? '浏览云端文件夹…' : '浏览电脑文件夹…', cwd: '', browse: true },
     ],
     browse: null,
-    presets: [],
+    presets: presetChoices(state.presetCatalog?.roster),
+    presetRoster: null,
+    chatValue: undefined,
+    chatSwitchSupported: true,
+    selectedPresetId: '',
     workspace: null,
   };
   renderSheet();
   const client = state.chisacode?.client || state.cloud?.client;
   const session = state.newSession;
   if (!client) return;
-  void hostCall(client, 'agentPreset.list', {}).then((listed) => {
-    if (state.newSession !== session) return;
-    updateNewSession({ presets: presetChoices(listed) });
-  }).catch(() => {
-    if (state.newSession !== session) return;
-    updateNewSession({ presets: [] });
+  void ensurePresetCatalogLoaded({ force: true }).then((/** @type {any} */ catalog) => {
+    if (state.newSession !== session || !catalog) return;
+    updateNewSession({
+      presets: presetChoices(catalog.roster),
+      presetRoster: catalog.roster,
+      chatValue: catalog.chatValue,
+      chatSwitchSupported: catalog.chatSwitchSupported,
+    });
   });
 }
 
@@ -187,7 +195,7 @@ export async function createBrowsedWorkspace() {
     if (!workspaceId) throw new Error('无法创建工作区，请重试。');
     active.createdWorkspaceId = workspaceId;
     active.createdWorkspacePath = path;
-    const session = await hostCall(client, 'session.create', { workspaceId });
+    const session = await hostCall(client, 'session.create', { workspaceId, ...newSessionPresetExtra(active) });
     await finishNewSession(owner, active, session);
   } catch (error) {
     if (state.newSession !== active) return;

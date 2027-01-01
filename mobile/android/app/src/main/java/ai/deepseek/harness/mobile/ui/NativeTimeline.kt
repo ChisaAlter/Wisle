@@ -158,6 +158,7 @@ internal fun NativeTimeline(
     compactHeight: Boolean,
     isCloud: Boolean = false,
     onOpenNewSession: (() -> Unit)? = null,
+    onOpenAgentPreset: (() -> Unit)? = null,
     onOpenDiff: (() -> Unit)? = null,
     onStartEditMessage: ((Long, String) -> Unit)? = null,
     jumpTo: NativeTurn? = null,
@@ -348,37 +349,92 @@ internal fun NativeTimeline(
                                 currentWorkspaceTitle.isNotBlank() -> currentWorkspaceTitle
                                 else -> if (isCloud) "云端空间" else "通用对话"
                             }
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(min = 48.dp)
-                                    .heightIn(min = 40.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable(
-                                        enabled = onOpenNewSession != null && !state.offline,
-                                        role = Role.Button,
-                                    ) { onOpenNewSession?.invoke() },
-                                contentAlignment = Alignment.Center,
+                            val presetVisibleRows = visiblePresetModes(
+                                state.agentPresetRoster,
+                                state.agentPresetChatEnabled,
+                                state.agentPresetChatSwitchSupported,
+                            )
+                            val presetCurrentId = state.agentPreset.ifBlank { defaultVisiblePresetId(presetVisibleRows) }
+                            val showPresetChip = onOpenAgentPreset != null &&
+                                state.sessionId.isNotBlank() && !state.offline && state.readOnly.isBlank() &&
+                                !state.cloudViewer && state.agentPresetSelectable &&
+                                presetVisibleRows.isNotEmpty() &&
+                                !isCurrentPresetOnlyChoice(presetVisibleRows, presetCurrentId)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = colors.selectorFill,
-                                    border = BorderStroke(0.5.dp, colors.borderL1),
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(min = 48.dp)
+                                        .heightIn(min = 40.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(
+                                            enabled = onOpenNewSession != null && !state.offline,
+                                            role = Role.Button,
+                                        ) { onOpenNewSession?.invoke() },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Row(
-                                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = colors.selectorFill,
+                                        border = BorderStroke(0.5.dp, colors.borderL1),
                                     ) {
-                                        NativeIcon(NativeGlyph.Folder, tint = colors.labelSecondary, size = 13.dp)
-                                        Text(
-                                            chipLabel,
-                                            color = colors.labelSecondary,
-                                            fontSize = 12.5.sp,
-                                            lineHeight = 18.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            NativeIcon(NativeGlyph.Folder, tint = colors.labelSecondary, size = 13.dp)
+                                            Text(
+                                                chipLabel,
+                                                color = colors.labelSecondary,
+                                                fontSize = 12.5.sp,
+                                                lineHeight = 18.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (showPresetChip) {
+                                    Box(
+                                        modifier = Modifier
+                                            .widthIn(min = 48.dp)
+                                            .heightIn(min = 40.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable(role = Role.Button) { onOpenAgentPreset?.invoke() },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = colors.selectorFill,
+                                            border = BorderStroke(0.5.dp, colors.borderL1),
+                                        ) {
+                                            Row(
+                                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                NativeIcon(NativeGlyph.Spark, tint = colors.labelSecondary, size = 13.dp)
+                                                Text(
+                                                    currentPresetText(
+                                                        state.agentPresetRoster,
+                                                        state.agentPresetUnavailable,
+                                                        presetCurrentId,
+                                                        agentPresetUseEnglish(preferences?.language),
+                                                    ).name,
+                                                    color = colors.labelSecondary,
+                                                    fontSize = 12.5.sp,
+                                                    lineHeight = 18.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -13,7 +13,7 @@ const HOST_RPC_METHODS = new Set([
   'workspace.insertBefore', 'workspace.insertSessionBefore',
   'workspace.archiveSession', 'workspace.unarchiveSession',
   'workspace.pinSession', 'workspace.unpinSession',
-  'skill.list', 'agentPreset.list', 'llm.models', 'llm.providers',
+  'skill.list', 'agentPreset.list', 'agentPreset.select', 'llm.models', 'llm.providers',
   'workspaceFiles.list', 'workspaceFiles.read', 'workspaceFiles.stat', 'workspaceFiles.readImage',
   'fileReferences.list', 'sessionReferenceResolver.candidates', 'fileUploads.upload',
   'sessionStatus.mark',
@@ -130,6 +130,7 @@ const HOST_RPC_ALIAS = {
   'host.listDirectory': 'directoryPicker/list',
   'host.createDirectory': 'directoryPicker/createDirectory',
   'agentPreset.list': 'agentPresets/list',
+  'agentPreset.select': 'agentPresets/select',
   'conversation.next-prompt': 'conversation.next-prompt',
 };
 

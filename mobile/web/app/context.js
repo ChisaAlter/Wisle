@@ -73,6 +73,12 @@ export const topbarStatusDot = el('topbar-status-dot');
 
 export const topbarSourceBadge = el('topbar-source-badge');
 
+export const topbarPresetLabel = el('topbar-preset-label');
+
+export const topbarPresetLabelText = el('topbar-preset-label-text');
+
+export const topbarPresetSep = el('topbar-preset-sep');
+
 export const topbarGitSep = el('topbar-git-sep');
 
 export const gitPill = el('git-pill');
@@ -116,6 +122,10 @@ export const logEl = el('log');
 export const blankEl = el('blank');
 
 export const blankWorkspaceChip = el('blank-workspace-chip');
+
+export const blankAgentPresetChip = el('blank-agent-preset-chip');
+
+export const blankAgentPresetChipLabel = el('blank-agent-preset-chip-label');
 
 export const composer = el('composer');
 export const composerNotice = el('composer-notice');
@@ -328,6 +338,7 @@ export const state = {
   offlinePeerBanner: /** @type {{ machineId: string; hostName: string; message: string } | null} */ (null),
   modeBusy: false,
   newSession: null,
+  presetCatalog: /** @type {any} */ (null),
   gitStatus: parseVcsStatus(null),
   gitStatusRequest: 0,
   gitBusy: false,

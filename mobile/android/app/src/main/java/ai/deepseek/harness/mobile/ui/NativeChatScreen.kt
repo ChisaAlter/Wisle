@@ -408,7 +408,8 @@ internal fun NativeChatScreen(
                                 devices = accountDevices,
                             )
                         }
-                        if (!tightIme && (state.hostName.isNotBlank() || state.gitBranchSummary.isNotBlank() || sessionSourceBadge.isNotBlank())) {
+                        val presetLabelVisible = sessionPresetLabelVisible(state)
+                        if (!tightIme && (presetLabelVisible || state.hostName.isNotBlank() || state.gitBranchSummary.isNotBlank() || sessionSourceBadge.isNotBlank())) {
                             val topStatusColor = when {
                                 state.offline -> colors.error
                                 state.offlinePeerBanner != null || state.loading -> colors.warn
@@ -423,16 +424,43 @@ internal fun NativeChatScreen(
                                 }
                             }
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                             ) {
-                                Box(Modifier.size(5.dp).background(topStatusColor, CircleShape))
+                                if (presetLabelVisible) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        NativeIcon(NativeGlyph.Spark, tint = colors.labelTertiary, size = 11.dp)
+                                        Text(
+                                            currentPresetText(
+                                                state.agentPresetRoster,
+                                                state.agentPresetUnavailable,
+                                                state.agentPreset,
+                                                agentPresetUseEnglish(language),
+                                            ).name,
+                                            color = colors.labelTertiary,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        if (subtitleText.isNotBlank() || sessionSourceBadge.isNotBlank()) {
+                                            Text("·", color = colors.labelTertiary, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+                                        }
+                                    }
+                                } else {
+                                    Box(Modifier.size(5.dp).background(topStatusColor, CircleShape))
+                                }
                                 if (sessionSourceBadge.isNotBlank()) {
                                     CloudSourceBadge(text = sessionSourceBadge, maxWidth = 128.dp)
                                 }
                                 if (subtitleText.isNotBlank()) {
                                     Text(
                                         subtitleText,
+                                        modifier = if (presetLabelVisible) Modifier.weight(1f, fill = false) else Modifier,
                                         color = colors.labelTertiary,
                                         fontSize = 11.sp,
                                         lineHeight = 14.sp,
@@ -557,6 +585,10 @@ internal fun NativeChatScreen(
                                     keyboard?.hide()
                                     onPanel("new")
                                 }),
+                                onOpenAgentPreset = if (state.cloudViewer) null else ({
+                                    keyboard?.hide()
+                                    openPicker("agentPreset")
+                                }),
                                 onOpenDiff = { onPanel("diff") },
                                 onStartEditMessage = onStartEditMessage,
                                 jumpTo = jumpTo,
@@ -646,7 +678,7 @@ internal fun NativeChatScreen(
             onOpen = { target ->
                 detailsOpen = false
                 when (target) {
-                    "model", "permission" -> openPicker(target)
+                    "model", "permission", "agentPreset" -> openPicker(target)
                     "subagents" -> onOpenSubagents(sessionId)
                     "git" -> onOpenGit()
                     else -> onPanel(target)
@@ -730,6 +762,36 @@ internal fun NativeChatScreen(
                     }
                 },
             )
+        }
+        } else if (picker == "agentPreset") {
+        val menuInteractive = sessionPresetSelectable(state, visiblePresetModes(state.agentPresetRoster, state.agentPresetChatEnabled, state.agentPresetChatSwitchSupported).size) || state.agentPresetSelectable
+        val useEnglish = agentPresetUseEnglish(language)
+        val presetRows = visiblePresetModes(state.agentPresetRoster, state.agentPresetChatEnabled, state.agentPresetChatSwitchSupported)
+        val currentPresetId = state.agentPreset.ifBlank { defaultVisiblePresetId(presetRows) }
+        WisleBottomSheet(
+            title = agentPresetCopy("nav", useEnglish),
+            subtitle = if (state.sessionBlankMeta != false) agentPresetCopy("seatHint", useEnglish) else agentPresetCopy("composerSeatHint", useEnglish),
+            onDismiss = ::closePicker,
+        ) {
+            if (presetRows.isNotEmpty()) {
+                NativeGroupCard {
+                    presetRows.forEachIndexed { idx, preset ->
+                        if (idx > 0) NativeGroupDivider(startIndent = 44.dp)
+                        val text = presetDisplayText(preset, useEnglish)
+                        NativeChoiceRow(
+                            label = text.name,
+                            detail = text.description,
+                            glyph = NativeGlyph.Spark,
+                            selected = preset.id == currentPresetId,
+                            enabled = menuInteractive && !state.busy && !state.offline,
+                            onClick = {
+                                onAction(NativeChatAction("agentPreset", sessionId, id = preset.id))
+                                closePicker()
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 

@@ -308,6 +308,11 @@ class DshViewModel(
     internal var dynamicPermissions = emptyList<NativePermissionOption>()
     internal var agentPresets by mutableStateOf(emptyList<NativeAgentPreset>())
         internal set
+    internal var agentPresetUnavailable by mutableStateOf<Map<String, NativeAgentPreset>>(emptyMap())
+        internal set
+    internal var presetsLoading = false
+    internal var hostSettingsLoadedServer = ""
+
     internal var subagentList by mutableStateOf(emptyList<NativeSession>())
         internal set
     internal val sessionGitCache = mutableMapOf<String, Pair<String, Int>>()
