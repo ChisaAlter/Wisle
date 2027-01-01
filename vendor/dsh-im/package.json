@@ -96,10 +96,10 @@
     "@wecom/aibot-node-sdk": "1.0.7",
     "dingtalk-stream": "2.1.4",
     "qrcode": "1.5.4",
-    "sharp": "0.35.3"
+    "sharp": "0.35.6"
   },
   "devDependencies": {
-    "ws": "8.21.3",
+    "ws": "8.23.4",
     "@larksuiteoapi/node-sdk": "1.73.0",
     "@whiskeysockets/baileys": "7.0.0-rc14",
     "esbuild": "0.25.9",

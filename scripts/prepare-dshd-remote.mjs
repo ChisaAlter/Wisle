@@ -47,7 +47,37 @@ const daemonRunner = path.join(root, 'src', 'main', 'dshd-daemon-runner.mjs');
 const electronPackage = path.join(root, 'node_modules', 'electron', 'package.json');
 const runtimeBudgetBytes = 96 * 1024 * 1024;
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-const typescript = path.join(upstreamRoot, 'node_modules', 'typescript', 'package.json');
+
+/**
+ * npm records the tree it wrote in node_modules/.package-lock.json. Checking only
+ * for node_modules/typescript let a git-pulled package-lock.json change (for
+ * example ws or zod bumps) silently reuse stale node_modules during pack.
+ * Mirrors rootDepsCurrent in scripts/setup.mjs: platform-skipped optional entries
+ * are legitimately absent from the hidden lock.
+ * @param {string} [workspaceDir]
+ * @returns {boolean}
+ */
+export function vendoredDependenciesCurrent(workspaceDir = upstreamRoot) {
+  const nodeModules = path.join(workspaceDir, 'node_modules');
+  if (!fs.existsSync(path.join(nodeModules, 'typescript', 'package.json'))) return false;
+  let wanted, installed;
+  try {
+    wanted = JSON.parse(fs.readFileSync(path.join(workspaceDir, 'package-lock.json'), 'utf8')).packages ?? {};
+    installed = JSON.parse(fs.readFileSync(path.join(nodeModules, '.package-lock.json'), 'utf8')).packages ?? {};
+  } catch {
+    return false;
+  }
+  for (const [key, meta] of Object.entries(wanted)) {
+    if (key === '' || meta.link === true) continue;
+    const have = installed[key];
+    if (have === undefined) {
+      if (meta.optional === true || meta.devOptional === true) continue;
+      return false;
+    }
+    if (have.version !== meta.version) return false;
+  }
+  return true;
+}
 
 function run(command, args, cwd, { shell = process.platform === 'win32' } = {}) {
   // Absolute node paths with spaces break under shell:true on Windows.
@@ -652,7 +682,7 @@ async function buildProductionRuntime() {
 }
 
 async function main() {
-  if (!fs.existsSync(typescript)) {
+  if (!vendoredDependenciesCurrent()) {
     console.log('[dshd-remote] installing vendored workspace dependencies');
     run(npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], upstreamRoot);
   }
