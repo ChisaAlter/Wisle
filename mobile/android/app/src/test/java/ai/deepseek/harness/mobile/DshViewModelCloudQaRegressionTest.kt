@@ -428,7 +428,10 @@ class DshViewModelCloudQaRegressionTest {
             // Disconnect mchMac via devices.updated AND mux peer/offline
             activeTransport!!.pushDevices(listOf(devMacOnline.copy(online = false, status = "offline")))
             activeTransport!!.pushMux(obj("type" to "peer/offline", "originMachineId" to mchMac))
-            waitUntil { vm.workspaces.none { it.id == "peer~$mchMac~ws_live" } }
+            waitUntil {
+                vm.workspaces.none { it.id == "peer~$mchMac~ws_live" } &&
+                    vm.botsState.bots.none { it.id == "peer~$mchMac~bot_live" }
+            }
 
             // Promoted cloud-sandbox workspace, session, and Bots MUST survive untouched & interactive
             assertNull("Open promoted cloud-sandbox chat must NOT get offlinePeerBanner", vm.chat.offlinePeerBanner)
