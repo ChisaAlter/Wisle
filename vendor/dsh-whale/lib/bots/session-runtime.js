@@ -543,7 +543,7 @@ export function createSessionRuntime(deps) {
    * @param {string} promptText
    * @param {{ timeoutMs?: number, botId?: string | null, isBackground?: boolean, images?: any[], sourceKind?: string | null, source?: Record<string, any> | null, leaseEpoch?: number }} [opts]
    */
-  function runSingleTurn(sessionId, promptText, { timeoutMs = TURN_TIMEOUT_DEFAULT_MS, botId = null, isBackground = false, images = undefined, sourceKind = null, source = null, leaseEpoch = undefined } = {}) {
+  function runSingleTurn(sessionId, promptText, { timeoutMs, botId = null, isBackground = false, images = undefined, sourceKind = null, source = null, leaseEpoch = undefined } = {}) {
     const resolvedBotId = botId || botsStore.getChat(String(sessionId))?.botId || null;
     if (resolvedBotId) {
       if (db) assertBotLeaseActive(db, resolvedBotId, leaseEpoch);
@@ -566,7 +566,9 @@ export function createSessionRuntime(deps) {
     const requestId = `bot-turn-${crypto.randomUUID()}`;
     const effectiveSource = resolveTurnSource(source, sourceKind, requestId);
     return executeControllerTurn({
-      ctx, controller, sessionId, promptText, images, timeoutMs, requestId, effectiveSource, registerInFlight, eventText,
+      ctx, controller, sessionId, promptText, images, timeoutMs: timeoutMs ?? TURN_TIMEOUT_DEFAULT_MS,
+      admissionTimeoutOnly: timeoutMs === undefined && effectiveSource.kind === 'dsh-bots:worker',
+      requestId, effectiveSource, registerInFlight, eventText,
     }).then((result) => {
       if (result && !result.ok) {
         settleActiveLiveSession({

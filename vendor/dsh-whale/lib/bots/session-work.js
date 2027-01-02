@@ -726,12 +726,18 @@ export function executeControllerTurn(params) {
       abort: () => finish({ ok: false, error: 'aborted', reason: 'aborted', reply: texts.join('\n').trim() }),
     });
     const timer = setTimeout(() => finish({ ok: false, error: 'timeout', reply: texts.join('\n').trim() }), timeoutMs);
+    const claim = () => {
+      mine = true;
+      // The worker is already running. A local timeout cannot cancel followup;
+      // keep observing the same RPC until turn/end or explicit cancellation.
+      if (params.admissionTimeoutOnly) clearTimeout(timer);
+    };
     off = typeof ctx?.on === 'function'
       ? ctx.on('session/event', (/** @type {any} */ session, /** @type {any} */ event) => {
         if (String(session?.id ?? session ?? '') !== String(sessionId)) return;
         const d = event?.data ?? {};
         if (!mine) {
-          if (event?.type === 'user/message' && d.source?.rpcId === requestId) mine = true;
+          if (event?.type === 'user/message' && d.source?.rpcId === requestId) claim();
           return;
         }
         if (event?.type === 'assistant/message') {
@@ -746,7 +752,7 @@ export function executeControllerTurn(params) {
     // DSH can fail while assembling the first step, after claiming the message but
     // before appending user/message. Only accept the turn that claimed this RPC.
     offClaimed = ctx.on('agent/inbox/claimed', (/** @type {any} */ { agent, message }) => {
-      if (agent?.id === sessionId && message?.source?.rpcId === requestId) mine = true;
+      if (agent?.id === sessionId && message?.source?.rpcId === requestId) claim();
     }, { global: true });
     const dispatchInternalTurn = async () => {
       const liveAgent = await resolveLiveAgent(ctx, controller, sessionId);
